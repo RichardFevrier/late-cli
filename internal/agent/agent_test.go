@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,6 +51,8 @@ func TestNewSubagentOrchestratorWithGemmaThinking(t *testing.T) {
 		parent,
 		nil, // messenger
 		nil, // subagentRegistry
+		"",
+		"",
 	)
 
 	if err != nil {
@@ -85,6 +88,8 @@ func TestNewSubagentOrchestratorWithGemmaThinking(t *testing.T) {
 		parent,
 		nil, // messenger
 		nil, // subagentRegistry
+		"",
+		"",
 	)
 
 	if err != nil {
@@ -138,6 +143,8 @@ func TestNewSubagentOrchestratorGemmaThinkingWithCWD(t *testing.T) {
 		parent,
 		nil, // messenger
 		nil, // subagentRegistry
+		"",
+		"",
 	)
 
 	if err != nil {
@@ -165,6 +172,245 @@ func TestNewSubagentOrchestratorGemmaThinkingWithCWD(t *testing.T) {
 
 	if !strings.Contains(systemPrompt, cwd) {
 		t.Errorf("Expected system prompt to contain CWD '%s'", cwd)
+	}
+}
+
+// researcherTemplateMarker is a stable, unique line from the embedded
+// researcher template (internal/assets/prompts/instruction-researcher.md).
+// Override/append tests assert on its presence/absence to prove whether the
+// embedded template was still used as the subagent system-prompt base.
+const researcherTemplateMarker = "You MUST NOT modify any files."
+
+// TestNewSubagentOrchestratorSystemPromptOverride verifies that a non-empty
+// systemPromptOverride replaces the embedded per-type template: the override
+// text is present and the researcher template line is gone.
+func TestNewSubagentOrchestratorSystemPromptOverride(t *testing.T) {
+	cfg := client.Config{BaseURL: "http://localhost:9931"}
+	c := client.NewClient(cfg)
+
+	// Spawning a subagent persists the parent's .meta.json sidecar (see
+	// TestNewSubagentOrchestratorWithGemmaThinking) — redirect the sessions
+	// dir to a temp dir.
+	tmp := t.TempDir()
+	setSessionDirForTest(t, tmp)
+
+	mockHistoryPath := filepath.Join(tmp, "mock-session.json")
+	mockHistory := []client.ChatMessage{}
+	mockSession := session.New(c, mockHistoryPath, mockHistory, "mock system prompt", true)
+	parent := orchestrator.NewBaseOrchestrator("parent", mockSession, nil, 100)
+
+	enabledTools := map[string]bool{"bash": true}
+	const override = "You are a TEST-SUB replacement prompt."
+	child, err := NewSubagentOrchestrator(
+		c,
+		"test goal",
+		[]string{},
+		"researcher",
+		enabledTools,
+		false, // injectCWD
+		false, // gemmaThinking
+		100,   // maxTurns
+		"",    // parentSessionID
+		false, // saveSubagentHistory
+		parent,
+		nil, // messenger
+		nil, // subagentRegistry
+		override,
+		"", // appendSystemPrompt
+	)
+
+	if err != nil {
+		t.Fatalf("Failed to create subagent orchestrator: %v", err)
+	}
+
+	childBase, ok := child.(*orchestrator.BaseOrchestrator)
+	if !ok {
+		t.Fatalf("Expected BaseOrchestrator, got %T", child)
+	}
+
+	systemPrompt := childBase.Session().SystemPrompt()
+
+	if !strings.HasPrefix(systemPrompt, override) {
+		t.Errorf("Expected system prompt to start with override %q, got: %s", override, systemPrompt[:min(50, len(systemPrompt))]+"...")
+	}
+	if strings.Contains(systemPrompt, researcherTemplateMarker) {
+		t.Errorf("Expected system prompt to NOT contain researcher template line %q, got: %s", researcherTemplateMarker, systemPrompt)
+	}
+}
+
+// TestNewSubagentOrchestratorAppendSystemPrompt verifies that with an empty
+// override the embedded researcher template is still the base (its marker
+// line survives) and the appended text lands after it, i.e. is a suffix of
+// the final system prompt.
+func TestNewSubagentOrchestratorAppendSystemPrompt(t *testing.T) {
+	cfg := client.Config{BaseURL: "http://localhost:9931"}
+	c := client.NewClient(cfg)
+
+	// Spawning a subagent persists the parent's .meta.json sidecar (see
+	// TestNewSubagentOrchestratorWithGemmaThinking) — redirect the sessions
+	// dir to a temp dir.
+	tmp := t.TempDir()
+	setSessionDirForTest(t, tmp)
+
+	mockHistoryPath := filepath.Join(tmp, "mock-session.json")
+	mockHistory := []client.ChatMessage{}
+	mockSession := session.New(c, mockHistoryPath, mockHistory, "mock system prompt", true)
+	parent := orchestrator.NewBaseOrchestrator("parent", mockSession, nil, 100)
+
+	enabledTools := map[string]bool{"bash": true}
+	const appendPrompt = "Always cite the files you read."
+	child, err := NewSubagentOrchestrator(
+		c,
+		"test goal",
+		[]string{},
+		"researcher",
+		enabledTools,
+		false, // injectCWD
+		false, // gemmaThinking
+		100,   // maxTurns
+		"",    // parentSessionID
+		false, // saveSubagentHistory
+		parent,
+		nil, // messenger
+		nil, // subagentRegistry
+		"",  // systemPromptOverride
+		appendPrompt,
+	)
+
+	if err != nil {
+		t.Fatalf("Failed to create subagent orchestrator: %v", err)
+	}
+
+	childBase, ok := child.(*orchestrator.BaseOrchestrator)
+	if !ok {
+		t.Fatalf("Expected BaseOrchestrator, got %T", child)
+	}
+
+	systemPrompt := childBase.Session().SystemPrompt()
+
+	if !strings.Contains(systemPrompt, researcherTemplateMarker) {
+		t.Errorf("Expected system prompt to contain researcher template line %q, got: %s", researcherTemplateMarker, systemPrompt)
+	}
+	if !strings.HasSuffix(systemPrompt, appendPrompt) {
+		t.Errorf("Expected system prompt to end with appended text %q, got: %s", appendPrompt, systemPrompt)
+	}
+}
+
+// TestNewSubagentOrchestratorOverrideWithCWDInjection verifies that a
+// ${{CWD}} placeholder inside a systemPromptOverride is substituted with the
+// working directory (mirror of TestNewSubagentOrchestratorGemmaThinkingWithCWD).
+func TestNewSubagentOrchestratorOverrideWithCWDInjection(t *testing.T) {
+	cfg := client.Config{BaseURL: "http://localhost:9931"}
+	c := client.NewClient(cfg)
+
+	// Spawning a subagent persists the parent's .meta.json sidecar (see
+	// TestNewSubagentOrchestratorWithGemmaThinking) — redirect the sessions
+	// dir to a temp dir.
+	tmp := t.TempDir()
+	setSessionDirForTest(t, tmp)
+
+	mockHistoryPath := filepath.Join(tmp, "mock-session.json")
+	mockHistory := []client.ChatMessage{}
+	mockSession := session.New(c, mockHistoryPath, mockHistory, "mock system prompt", true)
+	parent := orchestrator.NewBaseOrchestrator("parent", mockSession, nil, 100)
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Failed to get CWD: %v", err)
+	}
+
+	override := fmt.Sprintf("Working dir: %s.", "${{CWD}}")
+	child, err := NewSubagentOrchestrator(
+		c,
+		"test goal",
+		[]string{},
+		"researcher",
+		map[string]bool{"bash": true},
+		true,  // injectCWD
+		false, // gemmaThinking
+		100,   // maxTurns
+		"",    // parentSessionID
+		false, // saveSubagentHistory
+		parent,
+		nil, // messenger
+		nil, // subagentRegistry
+		override,
+		"", // appendSystemPrompt
+	)
+
+	if err != nil {
+		t.Fatalf("Failed to create subagent orchestrator: %v", err)
+	}
+
+	childBase, ok := child.(*orchestrator.BaseOrchestrator)
+	if !ok {
+		t.Fatalf("Expected BaseOrchestrator, got %T", child)
+	}
+
+	systemPrompt := childBase.Session().SystemPrompt()
+
+	if strings.Contains(systemPrompt, "${{CWD}}") {
+		t.Errorf("Expected ${{CWD}} placeholder to be substituted, got: %s", systemPrompt)
+	}
+	if !strings.Contains(systemPrompt, cwd) {
+		t.Errorf("Expected system prompt to contain CWD '%s', got: %s", cwd, systemPrompt)
+	}
+}
+
+// TestNewSubagentOrchestratorOverrideWithGemmaThinking verifies the locked
+// order contract with an override set: the <|think|> prefix lands first, the
+// override next, and the appended text last (suffix of the final prompt).
+func TestNewSubagentOrchestratorOverrideWithGemmaThinking(t *testing.T) {
+	cfg := client.Config{BaseURL: "http://localhost:9931"}
+	c := client.NewClient(cfg)
+
+	// Spawning a subagent persists the parent's .meta.json sidecar (see
+	// TestNewSubagentOrchestratorWithGemmaThinking) — redirect the sessions
+	// dir to a temp dir.
+	tmp := t.TempDir()
+	setSessionDirForTest(t, tmp)
+
+	mockHistoryPath := filepath.Join(tmp, "mock-session.json")
+	mockHistory := []client.ChatMessage{}
+	mockSession := session.New(c, mockHistoryPath, mockHistory, "mock system prompt", true)
+	parent := orchestrator.NewBaseOrchestrator("parent", mockSession, nil, 100)
+
+	const override = "You are a TEST-SUB override prompt."
+	const appendPrompt = "Always cite the files you read."
+	child, err := NewSubagentOrchestrator(
+		c,
+		"test goal",
+		[]string{},
+		"researcher",
+		map[string]bool{"bash": true},
+		false, // injectCWD
+		true,  // gemmaThinking
+		100,   // maxTurns
+		"",    // parentSessionID
+		false, // saveSubagentHistory
+		parent,
+		nil, // messenger
+		nil, // subagentRegistry
+		override,
+		appendPrompt,
+	)
+
+	if err != nil {
+		t.Fatalf("Failed to create subagent orchestrator: %v", err)
+	}
+
+	childBase, ok := child.(*orchestrator.BaseOrchestrator)
+	if !ok {
+		t.Fatalf("Expected BaseOrchestrator, got %T", child)
+	}
+
+	systemPrompt := childBase.Session().SystemPrompt()
+
+	if !strings.HasPrefix(systemPrompt, "<|think|>"+override) {
+		t.Errorf("Expected system prompt to start with '<|think|>' + override %q, got: %s", override, systemPrompt[:min(50, len(systemPrompt))]+"...")
+	}
+	if !strings.HasSuffix(systemPrompt, appendPrompt) {
+		t.Errorf("Expected system prompt to end with appended text %q, got: %s", appendPrompt, systemPrompt)
 	}
 }
 
@@ -202,6 +448,8 @@ func TestNewSubagentOrchestratorID(t *testing.T) {
 		parent,
 		nil,
 		nil,
+		"",
+		"",
 	)
 	if err != nil {
 		t.Fatalf("Failed to create subagent: %v", err)
@@ -252,6 +500,8 @@ func TestNewSubagentOrchestrator_ConcurrentSpawn(t *testing.T) {
 				parent,
 				nil, // messenger
 				nil, // subagentRegistry
+				"",
+				"",
 			)
 			if err != nil {
 				t.Errorf("Failed to create subagent orchestrator: %v", err)
@@ -340,6 +590,8 @@ func TestNewSubagentOrchestrator_PersistsWhenOptedIn(t *testing.T) {
 		parent,
 		nil, // messenger
 		nil, // subagentRegistry
+		"",
+		"",
 	)
 	if err != nil {
 		t.Fatalf("Failed to create subagent orchestrator: %v", err)
@@ -416,6 +668,8 @@ func TestNewSubagentOrchestrator_RejectsUnsafeParentSessionID(t *testing.T) {
 		parent,
 		nil, // messenger
 		nil, // subagentRegistry
+		"",
+		"",
 	)
 	if err == nil {
 		t.Fatalf("Expected error for unsafe parentSessionID, got nil")
@@ -460,6 +714,8 @@ func TestNewSubagentOrchestrator_InMemoryByDefault(t *testing.T) {
 		parent,
 		nil, // messenger
 		nil, // subagentRegistry
+		"",
+		"",
 	)
 	if err != nil {
 		t.Fatalf("Failed to create subagent orchestrator: %v", err)
@@ -502,6 +758,8 @@ func TestNewSubagentOrchestrator_SecondSpawnGetsNextID(t *testing.T) {
 			parent,
 			nil, // messenger
 			nil, // subagentRegistry
+			"",
+			"",
 		)
 		if err != nil {
 			t.Fatalf("Failed to create subagent orchestrator: %v", err)
@@ -531,7 +789,7 @@ func TestNewSubagentOrchestrator_ResumedParentUsesNextHistoryPath(t *testing.T) 
 	parentSession.SetSubagentMetadata(0, &saveHistories)
 	parent := orchestrator.NewBaseOrchestrator("parent", parentSession, nil, 10)
 
-	first, err := NewSubagentOrchestrator(c, "first goal", nil, "researcher", map[string]bool{}, false, false, 10, "session-test", true, parent, nil, nil)
+	first, err := NewSubagentOrchestrator(c, "first goal", nil, "researcher", map[string]bool{}, false, false, 10, "session-test", true, parent, nil, nil, "", "")
 	if err != nil {
 		t.Fatalf("first NewSubagentOrchestrator() error = %v", err)
 	}
@@ -553,7 +811,7 @@ func TestNewSubagentOrchestrator_ResumedParentUsesNextHistoryPath(t *testing.T) 
 	resumedSession.SetSubagentMetadata(meta.SubagentSeq, meta.SaveSubagentHistories)
 	resumedParent := orchestrator.NewBaseOrchestrator("parent", resumedSession, nil, 10)
 
-	second, err := NewSubagentOrchestrator(c, "second goal", nil, "coder", map[string]bool{}, false, false, 10, "session-test", true, resumedParent, nil, nil)
+	second, err := NewSubagentOrchestrator(c, "second goal", nil, "coder", map[string]bool{}, false, false, 10, "session-test", true, resumedParent, nil, nil, "", "")
 	if err != nil {
 		t.Fatalf("resumed NewSubagentOrchestrator() error = %v", err)
 	}
@@ -608,6 +866,8 @@ func TestSubagentRegistryHasNoTodoTools(t *testing.T) {
 		parent,
 		nil,
 		nil,
+		"",
+		"",
 	)
 	if err != nil {
 		t.Fatalf("Failed to create subagent orchestrator: %v", err)
@@ -658,6 +918,8 @@ func TestSubagentRegistryDoesNotInheritSpawnTools(t *testing.T) {
 		parent,
 		nil,
 		nil,
+		"",
+		"",
 	)
 	if err != nil {
 		t.Fatalf("Failed to create subagent orchestrator: %v", err)

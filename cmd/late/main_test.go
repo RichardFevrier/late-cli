@@ -645,7 +645,7 @@ func TestFlagOffOrchestratorAndSubagentToolSetsUnchanged(t *testing.T) {
 
 	mockSession := session.New(c, filepath.Join(tmp, "mock-session.json"), nil, "mock system prompt", true)
 	parent := orchestrator.NewBaseOrchestrator(common.MainAgentID, mockSession, nil, 10)
-	child, err := agent.NewSubagentOrchestrator(c, "test goal", nil, "coder", enabledTools, false, false, 10, "", false, parent, nil, subagentRegistry)
+	child, err := agent.NewSubagentOrchestrator(c, "test goal", nil, "coder", enabledTools, false, false, 10, "", false, parent, nil, subagentRegistry, "", "")
 	if err != nil {
 		t.Fatalf("NewSubagentOrchestrator: %v", err)
 	}
@@ -704,7 +704,7 @@ func TestPlannerLimitChildOfFilteredParentSeesAllInheritedTools(t *testing.T) {
 
 	mockSession := session.New(c, filepath.Join(t.TempDir(), "mock-session.json"), nil, "mock system prompt", true)
 	parent := orchestrator.NewBaseOrchestrator(common.MainAgentID, mockSession, nil, 10)
-	child, err := agent.NewSubagentOrchestrator(c, "test goal", nil, "coder", enabledTools, false, false, 10, "", false, parent, nil, subagentRegistry)
+	child, err := agent.NewSubagentOrchestrator(c, "test goal", nil, "coder", enabledTools, false, false, 10, "", false, parent, nil, subagentRegistry, "", "")
 	if err != nil {
 		t.Fatalf("NewSubagentOrchestrator: %v", err)
 	}
@@ -793,7 +793,7 @@ func TestPlannerLimitSkillActivationReachesSubagentRegistryAndChild(t *testing.T
 
 	mockSession := session.New(c, filepath.Join(tmp, "mock-session.json"), nil, "mock system prompt", true)
 	parent := orchestrator.NewBaseOrchestrator(common.MainAgentID, mockSession, nil, 10)
-	child, err := agent.NewSubagentOrchestrator(c, "test goal", nil, "coder", enabledTools, false, false, 10, "", false, parent, nil, subagentRegistry)
+	child, err := agent.NewSubagentOrchestrator(c, "test goal", nil, "coder", enabledTools, false, false, 10, "", false, parent, nil, subagentRegistry, "", "")
 	if err != nil {
 		t.Fatalf("NewSubagentOrchestrator: %v", err)
 	}
@@ -819,7 +819,7 @@ func TestBuildMiddlewares_SubagentInheritsPluginHooks(t *testing.T) {
 	parentSess := session.New(c, "", nil, "parent prompt", false)
 	parent := orchestrator.NewBaseOrchestrator("parent", parentSess, nil, 10)
 
-	child, err := agent.NewSubagentOrchestrator(c, "subagent goal", nil, "coder", map[string]bool{"bash": true}, false, false, 10, "", false, parent, nil, nil)
+	child, err := agent.NewSubagentOrchestrator(c, "subagent goal", nil, "coder", map[string]bool{"bash": true}, false, false, 10, "", false, parent, nil, nil, "", "")
 	if err != nil {
 		t.Fatalf("NewSubagentOrchestrator: %v", err)
 	}
@@ -1093,5 +1093,64 @@ func TestSubagentRegistryShellToolRoleSubagent(t *testing.T) {
 		if shell.Role != "Orchestrator" {
 			t.Errorf("orchestrator session shell tool role = %q, want Orchestrator", shell.Role)
 		}
+	}
+}
+
+// TestResolveSubagentSystemPrompt guards the subagent prompt flag priority:
+// a non-empty --system-prompt-file-subagent wins, its file contents are
+// returned (read errors propagate as ("", err)); else a non-empty
+// --system-prompt-subagent is returned unchanged; else ("", nil).
+func TestResolveSubagentSystemPrompt(t *testing.T) {
+	dir := t.TempDir()
+
+	const fileContents = "You are a TEST-SUB prompt loaded from a file."
+	filePath := filepath.Join(dir, "subagent-prompt.md")
+	if err := os.WriteFile(filePath, []byte(fileContents), 0600); err != nil {
+		t.Fatalf("WriteFile(%s): %v", filePath, err)
+	}
+
+	tests := []struct {
+		name                 string
+		systemPromptFileFlag string
+		systemPromptFlag     string
+		want                 string
+		wantErr              bool
+	}{
+		{
+			name:                 "file flag wins over inline flag",
+			systemPromptFileFlag: filePath,
+			systemPromptFlag:     "should be ignored",
+			want:                 fileContents,
+			wantErr:              false,
+		},
+		{
+			name:             "only inline flag set is returned unchanged",
+			systemPromptFlag: "You are an inline TEST-SUB prompt.",
+			want:             "You are an inline TEST-SUB prompt.",
+			wantErr:          false,
+		},
+		{
+			name:    "neither flag set resolves to empty string",
+			want:    "",
+			wantErr: false,
+		},
+		{
+			name:                 "nonexistent file path returns error and empty string",
+			systemPromptFileFlag: filepath.Join(dir, "does-not-exist.md"),
+			want:                 "",
+			wantErr:              true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := resolveSubagentSystemPrompt(tt.systemPromptFileFlag, tt.systemPromptFlag)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("resolveSubagentSystemPrompt(%q, %q) error = %v, wantErr %v", tt.systemPromptFileFlag, tt.systemPromptFlag, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("resolveSubagentSystemPrompt(%q, %q) = %q, want %q", tt.systemPromptFileFlag, tt.systemPromptFlag, got, tt.want)
+			}
+		})
 	}
 }
