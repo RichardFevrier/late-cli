@@ -29,6 +29,8 @@ func NewSubagentOrchestrator(
 	parent common.Orchestrator,
 	messenger tui.Messenger,
 	subagentRegistry *common.ToolRegistry,
+	systemPromptOverride string,
+	appendSystemPrompt string,
 ) (common.Orchestrator, error) {
 	// 1. Determine System Prompt
 	configs := assets.GetSubagents()
@@ -50,11 +52,16 @@ func NewSubagentOrchestrator(
 		}
 	}
 
-	content, err := assets.PromptsFS.ReadFile(config.PromptFile)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load embedded subagent prompt: %w", err)
+	var systemPrompt string
+	if systemPromptOverride != "" {
+		systemPrompt = systemPromptOverride
+	} else {
+		content, err := assets.PromptsFS.ReadFile(config.PromptFile)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load embedded subagent prompt: %w", err)
+		}
+		systemPrompt = string(content)
 	}
-	systemPrompt := string(content)
 
 	if injectCWD {
 		cwd, err := os.Getwd()
@@ -67,6 +74,10 @@ func NewSubagentOrchestrator(
 
 	if gemmaThinking {
 		systemPrompt = "<|think|>" + systemPrompt
+	}
+
+	if appendSystemPrompt != "" {
+		systemPrompt = systemPrompt + appendSystemPrompt
 	}
 
 	// Mint the child ID up-front so it can be embedded in the subagent history

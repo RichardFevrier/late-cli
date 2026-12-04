@@ -88,7 +88,9 @@ func main() {
 	// Parse flags
 	helpReq := flag.Bool("help", false, "Show this help and exit.")
 	systemPromptReq := flag.String("system-prompt", "", "Replace the built-in system prompt with this text.")
+	systemPromptSubagentReq := flag.String("system-prompt-subagent", "", "Replace the built-in subagent system prompt with this text (applies to all subagent types).")
 	systemPromptFileReq := flag.String("system-prompt-file", "", "Replace the built-in system prompt with a file's contents (highest priority).")
+	systemPromptFileSubagentReq := flag.String("system-prompt-file-subagent", "", "Replace the built-in subagent system prompt with a file's contents (highest priority, applies to all subagent types).")
 	useToolsReq := flag.Bool("use-tools", true, "Offer tools to the main agent at all.")
 	enableBashReq := flag.Bool("enable-bash", true, "Enable the bash tool.")
 	injectCWDReq := flag.Bool("inject-cwd", true, "Replace ${{CWD}} in the system prompt with the working directory.")
@@ -121,6 +123,7 @@ func main() {
 	saveSubagentHistoriesReq := flag.Bool("save-subagent-histories", false, "Persist subagent histories to disk (overrides session and config).")
 	enableSqzReq := flag.Bool("enable-sqz", false, "Compress bash tool output with the external 'sqz' binary if available.")
 	appendSystemPromptReq := flag.String("append-system-prompt", "", "Append this text to the final system prompt.")
+	appendSystemPromptSubagentReq := flag.String("append-system-prompt-subagent", "", "Append this text to the final subagent system prompt.")
 	versionReq := flag.Bool("version", false, "Print the version and exit.")
 	unsupervisedReq := flag.Bool("i-promise-i-have-backups-and-will-not-file-issues", false, "UNSUPPORTED: run every tool without user confirmation.")
 	flag.BoolVar(unsupervisedReq, "yolo", false, "Alias for -i-promise-i-have-backups-and-will-not-file-issues.")
@@ -333,6 +336,12 @@ func main() {
 				return
 			}
 		}
+	}
+
+	subagentSystemPromptOverride, err := resolveSubagentSystemPrompt(*systemPromptFileSubagentReq, *systemPromptSubagentReq)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error reading --system-prompt-file-subagent: %v\n", err)
+		os.Exit(1)
 	}
 
 	// Determine system prompt
@@ -983,7 +992,7 @@ func main() {
 			currentSubagentClient = subagentClient
 		}
 
-		child, err := agent.NewSubagentOrchestrator(currentSubagentClient, goal, ctxFiles, agentType, enabledTools, *injectCWDReq, *gemmaThinkingReq, *subagentMaxTurns, effectiveSessionID, saveSubagentHistories, rootAgent, p, subagentRegistry)
+		child, err := agent.NewSubagentOrchestrator(currentSubagentClient, goal, ctxFiles, agentType, enabledTools, *injectCWDReq, *gemmaThinkingReq, *subagentMaxTurns, effectiveSessionID, saveSubagentHistories, rootAgent, p, subagentRegistry, subagentSystemPromptOverride, *appendSystemPromptSubagentReq)
 		if err != nil {
 			return "", err
 		}
@@ -1016,6 +1025,22 @@ func main() {
 		fmt.Printf("Unspecified error: %v", err)
 		os.Exit(1)
 	}
+}
+
+// resolveSubagentSystemPrompt returns the subagent system-prompt override:
+// the file flag's contents take priority over the inline flag.
+func resolveSubagentSystemPrompt(systemPromptFileFlag string, systemPromptFlag string) (string, error) {
+	if systemPromptFileFlag != "" {
+		content, err := os.ReadFile(systemPromptFileFlag)
+		if err != nil {
+			return "", err
+		}
+		return string(content), nil
+	}
+	if systemPromptFlag != "" {
+		return systemPromptFlag, nil
+	}
+	return "", nil
 }
 
 // deriveEffectiveSessionID derives this run's session ID from the FINAL
