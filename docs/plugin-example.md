@@ -302,7 +302,7 @@ Apply via the TUI command `/themes demo` or by namespaced ID `/themes example-pl
 
 ## Hooks
 
-Late supports four plugin lifecycle hooks:
+Late supports five plugin lifecycle hooks:
 
 | Hook | Read from stdin | Write to stdout |
 | --- | --- | --- |
@@ -310,6 +310,9 @@ Late supports four plugin lifecycle hooks:
 | `onMessageSend` | user message string | replacement string for user message |
 | `onToolCall` | `{ "tool", "arguments", "timestamp", "requires_approval" }` JSON | valid JSON mutates arguments; literal `"blocked"` vetoes call; empty stdout passes through |
 | `onToolResult` | `{ "tool", "result" }` JSON | valid JSON replaces result LLM sees; literal `"blocked"` vetoes result; empty stdout passes through |
+| `onTurnEnd` | `{}` (empty JSON object) | ignored — this hook is observational, so stdout cannot alter the run |
+
+`example-plugin` demonstrates four of the five hooks above; `onTurnEnd` is available to any plugin.
 
 ### `scripts/session_start.sh` — `onSessionStart`
 
