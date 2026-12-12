@@ -782,11 +782,16 @@ func main() {
 		model.SubagentInfo = resolvedSubagentConfig.Model
 	}
 
-	// Register plugin command handler + message hook into the TUI.
+	// Register plugin command handler, message hook and turn-end hook into the TUI.
 	if pluginManager != nil {
 		if pluginManager.HasMessageSendHooks() {
 			model.MessageHook = func(text string) string {
 				return pluginManager.HookedMessage(context.Background(), text)
+			}
+		}
+		if pluginManager.HasTurnEndHooks() {
+			model.TurnEndHook = func() {
+				pluginManager.CallOnTurnEndHooks(context.Background())
 			}
 		}
 		model.CommandHandler = pluginManager.HandleCommand

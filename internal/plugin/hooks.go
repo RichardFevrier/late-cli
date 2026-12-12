@@ -216,6 +216,8 @@ func (pm *PluginManager) snapshotHooks(t string) []hookData {
 			scripts = p.Late.Hooks.OnSessionStart
 		case "message-send":
 			scripts = p.Late.Hooks.OnMessageSend
+		case "turn-end":
+			scripts = p.Late.Hooks.OnTurnEnd
 		default:
 			return nil
 		}
@@ -476,4 +478,40 @@ func (pm *PluginManager) HookedMessage(ctx context.Context, text string) string 
 		}
 	}
 	return current
+}
+
+// HasTurnEndHooks reports whether any enabled plugin declares an
+// onTurnEnd hook. Callers use this at startup to avoid wiring the TUI
+// turn-end callback at all when there is nothing to fire.
+func (pm *PluginManager) HasTurnEndHooks() bool {
+	return len(pm.snapshotHooks("turn-end")) > 0
+}
+
+// CallOnTurnEndHooks fires OnTurnEnd hooks for every enabled plugin,
+// sequentially in snapshotHooks order (plugin name, then first script). It
+// runs once per completed user turn.
+//
+// Each hook receives an empty JSON object on stdin, matching
+// CallOnSessionStartHooks. This hook is observational: unlike
+// onToolCall/onToolResult there is no mutation and no "blocked" veto — stdout
+// is read and discarded. Errors are reported and the chain continues; a
+// failing hook never affects the run. stdout is deliberately NOT logged (see
+// HookedMessage): this hook fires on every completed turn, so echoing would
+// print a line into the TUI's stderr or toast sink each time.
+func (pm *PluginManager) CallOnTurnEndHooks(ctx context.Context) {
+	hooks := pm.snapshotHooks("turn-end")
+	if len(hooks) == 0 {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	payload := []byte("{}")
+	for _, h := range hooks {
+		for _, script := range h.scripts {
+			if _, err := pm.runHook(ctx, h.pluginDir, script, payload); err != nil {
+				pm.reportf("[%s/onTurnEnd/%s] %v\n", h.pluginName, script, err)
+			}
+		}
+	}
 }

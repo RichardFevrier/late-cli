@@ -335,6 +335,13 @@ type Model struct {
 	// asynchronously (see messageHookResultMsg in update.go).
 	MessageHook func(string) string
 
+	// Plugin-provided turn-end hook. Set at startup from
+	// (*PluginManager).CallOnTurnEndHooks when at least one plugin declares
+	// an onTurnEnd hook. When nil, nothing fires. Unlike MessageHook this never
+	// sets RunningPluginAction: the hook is fire-and-forget background work, so
+	// the input box must stay usable and no ghost-text indicator should appear.
+	TurnEndHook func()
+
 	// Plugin-provided slash-command handler. Set at startup from
 	// (*PluginManager).HandleCommand. When nil, plugin commands fall
 	// through to plain-prompt dispatch (legacy behavior).

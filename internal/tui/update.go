@@ -78,11 +78,23 @@ type StartPromptMsg string
 
 // Update handles one message and then lets the info bar's turn timer see
 // whether any agent is busy, so it starts and freezes on the exact update in
-// which the work begins or ends.
+// which the work begins or ends. When the timer freezes — every agent, root
+// and subagents alike, has gone idle — the plugin turn-end hook fires off the
+// update loop.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
-		nm.turn.observe(nm.hasActiveAgent(), time.Now())
+		// observe reports the busy→idle edge: the user turn is over. Fire the
+		// hook off the update loop (bubbletea runs the cmd elsewhere) so a slow
+		// hook script cannot stall the UI for the hook timeout.
+		fired := nm.turn.observe(nm.hasActiveAgent(), time.Now())
+		if fired && !nm.turn.busy && nm.TurnEndHook != nil {
+			hook := nm.TurnEndHook
+			cmd = tea.Batch(cmd, func() tea.Msg {
+				hook()
+				return nil
+			})
+		}
 		return nm.autoOpenTodoPane(), cmd
 	}
 	return next, cmd

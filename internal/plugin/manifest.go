@@ -166,11 +166,17 @@ type MCPServerConfig struct {
 //   - onMessageSend forms a sequential transform pipeline; each hook sees
 //     the previous hook's stdout. Smoke (no stdout) is treated as a no-op
 //     so a hook can be a no-op for some inputs.
+//   - onTurnEnd fires once per user turn, on the update in which every
+//     agent (root and subagents) has gone idle. It receives an empty
+//     JSON object on stdin, like onSessionStart. It is observational:
+//     stdout is ignored, so a hook cannot alter the run. Errors and
+//     stderr are forwarded to the user's TUI.
 type LateHooksManifest struct {
 	OnToolCall     []string `json:"onToolCall,omitempty"`     // relative paths to scripts
 	OnToolResult   []string `json:"onToolResult,omitempty"`   // relative paths to scripts
 	OnSessionStart []string `json:"onSessionStart,omitempty"` // relative paths to scripts
 	OnMessageSend  []string `json:"onMessageSend,omitempty"`  // relative paths to scripts
+	OnTurnEnd      []string `json:"onTurnEnd,omitempty"`      // relative paths to scripts
 }
 
 // PackageJSON represents the minimal package.json fields we care about.

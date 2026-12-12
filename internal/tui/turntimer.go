@@ -19,19 +19,22 @@ type turnTimer struct {
 	end   time.Time // zero while running
 }
 
-// observe records the busy state after an update. A message queued while an
-// agent is already running never reaches a new idle→busy edge, so it does not
-// reset the turn in progress.
-func (t *turnTimer) observe(busy bool, now time.Time) {
+// observe records the busy state after an update and reports whether the busy
+// state changed on this update. A message queued while an agent is already
+// running never reaches a new idle→busy edge, so it does not reset the turn in
+// progress. The returned bool is true on exactly one of the two edges; callers
+// that only care about the turn finishing ignore it.
+func (t *turnTimer) observe(busy bool, now time.Time) bool {
 	if t == nil || busy == t.busy {
-		return
+		return false
 	}
 	t.busy = busy
 	if busy {
 		t.start, t.end = now, time.Time{}
-		return
+		return false
 	}
 	t.end = now
+	return true
 }
 
 // elapsed returns the running or final duration of the current turn and

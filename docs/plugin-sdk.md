@@ -220,7 +220,8 @@ Hooks are scripts that run at specific lifecycle events. Each hook type accepts 
       "onToolCall": ["hooks/log-tool.sh"],
       "onToolResult": ["hooks/log-result.sh"],
       "onSessionStart": ["hooks/on-start.sh"],
-      "onMessageSend": ["hooks/on-send.sh"]
+      "onMessageSend": ["hooks/on-send.sh"],
+      "onTurnEnd": ["hooks/on-turn.sh"]
     }
   }
 }
@@ -232,6 +233,7 @@ Hooks are scripts that run at specific lifecycle events. Each hook type accepts 
 | `onToolResult` | After a tool executes successfully | `{ "tool", "result" }` JSON via stdin |
 | `onSessionStart` | Once, when Late starts | An empty JSON object `{}` via stdin |
 | `onMessageSend` | When a user sends a message | The message content via stdin |
+| `onTurnEnd` | Once per user turn, when every agent goes idle | An empty JSON object `{}` via stdin (stdout is ignored) |
 
 ---
 
@@ -558,8 +560,11 @@ The tool is registered under the namespaced name `<plugin>__<tool>` (e.g. `weath
 | `onToolCall`     | Before every tool runs. May mutate or veto (return `"blocked"`). | `{ "tool": "...", "arguments": {...}, "timestamp": "...", "requires_approval": true/false }` |
 | `onToolResult`   | After every successful tool execution. JSON stdout **mutates** the result the LLM sees; `"blocked"` vetoes it (see [Tool-result mutation](#tool-result-mutation) below). | `{ "tool": "...", "result": "..." }`                    |
 | `onMessageSend`  | Sequential transform of outgoing user messages.              | the current message text                                 |
+| `onTurnEnd`      | Once per user turn, when every agent (root and subagents) goes idle. | an empty JSON object `{}`                                |
 
 Hooks are run inside the plugin's directory, so relative paths in the manifest are resolved against the package root. Paths that escape the plugin directory are rejected.
+
+Each hook script is killed after a 15 second timeout, with a 2 second grace period for cleaning up child processes. A hook that performs network or external work should therefore set its own, shorter timeout.
 
 ### `--project` — project-local plugins
 

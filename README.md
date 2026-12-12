@@ -138,7 +138,7 @@ Press `/model` inside the TUI to switch models live, or see [Advanced Model Conf
 ## Additional Features
 
 * **Overnight Autopilot (`late-podman`):** Run Late unattended in an isolated, rootless container with devcontainer support and `--yolo` mode for large-scale refactors without risking your host machine.
-* **Universal Plugin System:** Extend Late in any language with custom slash commands, MCP servers, themes, and lifecycle hooks (`onSessionStart`, `onMessageSend`, `onToolCall`, `onToolResult`) via `late plugin install <package>`. Subagents inherit active plugins automatically.
+* **Universal Plugin System:** Extend Late in any language with custom slash commands, MCP servers, themes, and lifecycle hooks (`onSessionStart`, `onMessageSend`, `onToolCall`, `onToolResult`, `onTurnEnd`) via `late plugin install <package>`. Subagents inherit active plugins automatically.
 * **Developer Ergonomics:** `/compose` (draft multi-line prompts in `$EDITOR`), `/rewind` (visual history scrubber & turn branching), `/rewind-compose` (rewind to an earlier prompt and rewrite it in `$EDITOR`), `/infobar` & `/timestamps` (persistent toggles), and `late --prompt "..."` (scriptable sessions).
 * **Exact-Match Diffs & Sentinel Guards:** Strict `search`/`replace` editing with automatic self-healing on mismatch (edits fail loud, never silent corruption) plus pre-emptive loop detection and corrective nudges.
 * **Auditable Subagent Transcripts:** Opt-in on-disk transcripts and metadata for every worker run. Full transparency for debugging overnight jobs without poisoning the orchestrator's active context.
