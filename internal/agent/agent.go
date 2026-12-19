@@ -47,12 +47,16 @@ func NewSubagentOrchestrator(
 		messenger,
 		nil,
 		toolRegistry,
+		"",
+		"",
 	)
 }
 
 // NewSubagentOrchestratorWithRegistry creates a new BaseOrchestrator for a subagent
 // resolved from registry (defaulting to built-in specs when registry is nil).
 // Non-builtin tools are inherited from toolRegistry, filtered by the spec.
+// systemPromptOverride replaces the spec's system prompt when non-empty.
+// appendSystemPrompt is appended to the resolved prompt when non-empty.
 func NewSubagentOrchestratorWithRegistry(
 	c *client.Client,
 	goal string,
@@ -68,6 +72,8 @@ func NewSubagentOrchestratorWithRegistry(
 	messenger tui.Messenger,
 	registry *subagent.Registry,
 	toolRegistry *common.ToolRegistry,
+	systemPromptOverride string,
+	appendSystemPrompt string,
 ) (common.Orchestrator, error) {
 	// 1. Resolve Subagent Spec
 	if registry == nil {
@@ -89,6 +95,9 @@ func NewSubagentOrchestratorWithRegistry(
 	}
 
 	systemPrompt := spec.SystemPrompt
+	if systemPromptOverride != "" {
+		systemPrompt = systemPromptOverride
+	}
 
 	if injectCWD {
 		cwd, err := os.Getwd()
@@ -101,6 +110,10 @@ func NewSubagentOrchestratorWithRegistry(
 
 	if gemmaThinking {
 		systemPrompt = "<|think|>" + systemPrompt
+	}
+
+	if appendSystemPrompt != "" {
+		systemPrompt += appendSystemPrompt
 	}
 
 	// Mint the child ID up-front so it can be embedded in the subagent history

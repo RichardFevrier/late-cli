@@ -747,7 +747,7 @@ func TestNewSubagentOrchestratorWithRegistry_StrictToolScoping(t *testing.T) {
 	}
 
 	t.Run("custom reviewer gets exact prompt and strictly scoped tools", func(t *testing.T) {
-		child, err := NewSubagentOrchestratorWithRegistry(c, "audit diff", nil, "reviewer", enabledTools, true, false, 50, "", false, parent, nil, reg, mockSession.Registry)
+		child, err := NewSubagentOrchestratorWithRegistry(c, "audit diff", nil, "reviewer", enabledTools, true, false, 50, "", false, parent, nil, reg, mockSession.Registry, "", "")
 		if err != nil {
 			t.Fatalf("NewSubagentOrchestratorWithRegistry() error = %v", err)
 		}
@@ -773,7 +773,7 @@ func TestNewSubagentOrchestratorWithRegistry_StrictToolScoping(t *testing.T) {
 	})
 
 	t.Run("explicit empty tools yields zero tools", func(t *testing.T) {
-		child, err := NewSubagentOrchestratorWithRegistry(c, "think", nil, "pure-thinker", enabledTools, false, false, 10, "", false, parent, nil, reg, mockSession.Registry)
+		child, err := NewSubagentOrchestratorWithRegistry(c, "think", nil, "pure-thinker", enabledTools, false, false, 10, "", false, parent, nil, reg, mockSession.Registry, "", "")
 		if err != nil {
 			t.Fatalf("NewSubagentOrchestratorWithRegistry() error = %v", err)
 		}
@@ -783,7 +783,7 @@ func TestNewSubagentOrchestratorWithRegistry_StrictToolScoping(t *testing.T) {
 	})
 
 	t.Run("disallowed_tools strips bash from wildcard", func(t *testing.T) {
-		child, err := NewSubagentOrchestratorWithRegistry(c, "edit", nil, "wildcard-no-bash", enabledTools, false, false, 10, "", false, parent, nil, reg, mockSession.Registry)
+		child, err := NewSubagentOrchestratorWithRegistry(c, "edit", nil, "wildcard-no-bash", enabledTools, false, false, 10, "", false, parent, nil, reg, mockSession.Registry, "", "")
 		if err != nil {
 			t.Fatalf("NewSubagentOrchestratorWithRegistry() error = %v", err)
 		}
@@ -796,7 +796,7 @@ func TestNewSubagentOrchestratorWithRegistry_StrictToolScoping(t *testing.T) {
 	})
 
 	t.Run("built-in coder inherits mcp, plugin, and external tools", func(t *testing.T) {
-		child, err := NewSubagentOrchestratorWithRegistry(c, "code", nil, "coder", enabledTools, false, false, 10, "", false, parent, nil, reg, mockSession.Registry)
+		child, err := NewSubagentOrchestratorWithRegistry(c, "code", nil, "coder", enabledTools, false, false, 10, "", false, parent, nil, reg, mockSession.Registry, "", "")
 		if err != nil {
 			t.Fatalf("NewSubagentOrchestratorWithRegistry() error = %v", err)
 		}
@@ -809,4 +809,196 @@ func TestNewSubagentOrchestratorWithRegistry_StrictToolScoping(t *testing.T) {
 			t.Errorf("coder must not inherit write_implementation_plan")
 		}
 	})
+}
+
+// researcherPromptMarker is a stable, unique line from the built-in researcher
+// spec (internal/assets/subagents/researcher.md), which supplies
+// spec.SystemPrompt when the registry falls back to the built-ins. The
+// override/append tests assert on its presence or absence to prove whether the
+// spec's system prompt was still used as the subagent prompt base.
+const researcherPromptMarker = "You MUST NOT modify any files."
+
+// TestNewSubagentOrchestratorSystemPromptOverride verifies that a non-empty
+// systemPromptOverride replaces the spec's system prompt: the override text
+// becomes the whole prompt and the researcher spec's marker line is gone.
+func TestNewSubagentOrchestratorSystemPromptOverride(t *testing.T) {
+	// Spawning a subagent persists the parent's .meta.json sidecar (see
+	// TestNewSubagentOrchestratorWithGemmaThinking) — redirect the sessions
+	// dir to a temp dir.
+	tmp := t.TempDir()
+	setSessionDirForTest(t, tmp)
+
+	c := client.NewClient(client.Config{BaseURL: "http://localhost:9931"})
+	mockSession := session.New(c, filepath.Join(tmp, "mock-session.json"), []client.ChatMessage{}, "mock system prompt", true)
+	parent := orchestrator.NewBaseOrchestrator("parent", mockSession, nil, 100)
+
+	enabledTools := map[string]bool{"bash": true}
+	const systemPromptOverride = "You are a TEST-SUB replacement prompt."
+	child, err := NewSubagentOrchestratorWithRegistry(
+		c,
+		"test goal",
+		nil,
+		"researcher",
+		enabledTools,
+		false, // injectCWD
+		false, // gemmaThinking
+		100,   // maxTurns
+		"",    // parentSessionID
+		false, // saveSubagentHistory
+		parent,
+		nil, // messenger
+		nil, // registry
+		nil, // toolRegistry
+		systemPromptOverride,
+		"", // appendSystemPrompt
+	)
+	if err != nil {
+		t.Fatalf("NewSubagentOrchestratorWithRegistry() error = %v", err)
+	}
+
+	systemPrompt := child.SystemPrompt()
+	if systemPrompt != systemPromptOverride {
+		t.Errorf("system prompt = %q, want exactly the override %q", systemPrompt, systemPromptOverride)
+	}
+	if strings.Contains(systemPrompt, researcherPromptMarker) {
+		t.Errorf("expected the spec's marker line %q to be absent from %q", researcherPromptMarker, systemPrompt)
+	}
+}
+
+// TestNewSubagentOrchestratorAppendSystemPrompt verifies that with an empty
+// override the spec's system prompt is retained (its marker line survives) and
+// the appended text lands after it as a suffix.
+func TestNewSubagentOrchestratorAppendSystemPrompt(t *testing.T) {
+	tmp := t.TempDir()
+	setSessionDirForTest(t, tmp)
+
+	c := client.NewClient(client.Config{BaseURL: "http://localhost:9931"})
+	mockSession := session.New(c, filepath.Join(tmp, "mock-session.json"), []client.ChatMessage{}, "mock system prompt", true)
+	parent := orchestrator.NewBaseOrchestrator("parent", mockSession, nil, 100)
+
+	enabledTools := map[string]bool{"bash": true}
+	const appendSystemPrompt = "Always cite the files you read."
+	child, err := NewSubagentOrchestratorWithRegistry(
+		c,
+		"test goal",
+		nil,
+		"researcher",
+		enabledTools,
+		false, // injectCWD
+		false, // gemmaThinking
+		100,   // maxTurns
+		"",    // parentSessionID
+		false, // saveSubagentHistory
+		parent,
+		nil, // messenger
+		nil, // registry
+		nil, // toolRegistry
+		"",  // systemPromptOverride
+		appendSystemPrompt,
+	)
+	if err != nil {
+		t.Fatalf("NewSubagentOrchestratorWithRegistry() error = %v", err)
+	}
+
+	systemPrompt := child.SystemPrompt()
+	if !strings.Contains(systemPrompt, researcherPromptMarker) {
+		t.Errorf("expected the spec's marker line %q in %q", researcherPromptMarker, systemPrompt)
+	}
+	if !strings.HasSuffix(systemPrompt, appendSystemPrompt) {
+		t.Errorf("expected system prompt to end with %q, got: %s", appendSystemPrompt, systemPrompt[:min(50, len(systemPrompt))]+"...")
+	}
+}
+
+// TestNewSubagentOrchestratorOverrideWithCWDInjection verifies that a
+// ${{CWD}} placeholder inside a systemPromptOverride is substituted with the
+// working directory (mirror of TestNewSubagentOrchestratorGemmaThinkingWithCWD).
+func TestNewSubagentOrchestratorOverrideWithCWDInjection(t *testing.T) {
+	tmp := t.TempDir()
+	setSessionDirForTest(t, tmp)
+
+	c := client.NewClient(client.Config{BaseURL: "http://localhost:9931"})
+	mockSession := session.New(c, filepath.Join(tmp, "mock-session.json"), []client.ChatMessage{}, "mock system prompt", true)
+	parent := orchestrator.NewBaseOrchestrator("parent", mockSession, nil, 100)
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("os.Getwd() error = %v", err)
+	}
+
+	enabledTools := map[string]bool{"bash": true}
+	const systemPromptOverride = "Working dir: ${{CWD}}."
+	child, err := NewSubagentOrchestratorWithRegistry(
+		c,
+		"test goal",
+		nil,
+		"researcher",
+		enabledTools,
+		true,  // injectCWD
+		false, // gemmaThinking
+		100,   // maxTurns
+		"",    // parentSessionID
+		false, // saveSubagentHistory
+		parent,
+		nil, // messenger
+		nil, // registry
+		nil, // toolRegistry
+		systemPromptOverride,
+		"", // appendSystemPrompt
+	)
+	if err != nil {
+		t.Fatalf("NewSubagentOrchestratorWithRegistry() error = %v", err)
+	}
+
+	systemPrompt := child.SystemPrompt()
+	if strings.Contains(systemPrompt, "${{CWD}}") {
+		t.Errorf("expected ${{CWD}} to be substituted, got: %s", systemPrompt)
+	}
+	if !strings.Contains(systemPrompt, cwd) {
+		t.Errorf("expected system prompt to contain CWD %q, got: %s", cwd, systemPrompt)
+	}
+}
+
+// TestNewSubagentOrchestratorOverrideWithGemmaThinking verifies the locked
+// order with an override set: the <|think|> prefix lands first, the override
+// next, and the appended text last.
+func TestNewSubagentOrchestratorOverrideWithGemmaThinking(t *testing.T) {
+	tmp := t.TempDir()
+	setSessionDirForTest(t, tmp)
+
+	c := client.NewClient(client.Config{BaseURL: "http://localhost:9931"})
+	mockSession := session.New(c, filepath.Join(tmp, "mock-session.json"), []client.ChatMessage{}, "mock system prompt", true)
+	parent := orchestrator.NewBaseOrchestrator("parent", mockSession, nil, 100)
+
+	enabledTools := map[string]bool{"bash": true}
+	const systemPromptOverride = "You are a TEST-SUB override prompt."
+	const appendSystemPrompt = "Always cite the files you read."
+	child, err := NewSubagentOrchestratorWithRegistry(
+		c,
+		"test goal",
+		nil,
+		"researcher",
+		enabledTools,
+		false, // injectCWD
+		true,  // gemmaThinking
+		100,   // maxTurns
+		"",    // parentSessionID
+		false, // saveSubagentHistory
+		parent,
+		nil, // messenger
+		nil, // registry
+		nil, // toolRegistry
+		systemPromptOverride,
+		appendSystemPrompt,
+	)
+	if err != nil {
+		t.Fatalf("NewSubagentOrchestratorWithRegistry() error = %v", err)
+	}
+
+	systemPrompt := child.SystemPrompt()
+	if !strings.HasPrefix(systemPrompt, "<|think|>"+systemPromptOverride) {
+		t.Errorf("expected system prompt to start with '<|think|>' + override %q, got: %s", systemPromptOverride, systemPrompt[:min(50, len(systemPrompt))]+"...")
+	}
+	if !strings.HasSuffix(systemPrompt, appendSystemPrompt) {
+		t.Errorf("expected system prompt to end with %q, got: %s", appendSystemPrompt, systemPrompt)
+	}
 }

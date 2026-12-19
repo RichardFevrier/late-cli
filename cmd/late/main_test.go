@@ -288,6 +288,63 @@ func TestDeriveEffectiveSessionID(t *testing.T) {
 	}
 }
 
+func TestResolveSubagentSystemPrompt(t *testing.T) {
+	promptDir := t.TempDir()
+	promptPath := filepath.Join(promptDir, "subagent-prompt.md")
+	const filePromptContents = "File override prompt."
+	if err := os.WriteFile(promptPath, []byte(filePromptContents), 0644); err != nil {
+		t.Fatalf("WriteFile(%s): %v", promptPath, err)
+	}
+
+	tests := []struct {
+		name                 string
+		systemPromptFileFlag string
+		systemPromptFlag     string
+		want                 string
+		wantErr              bool
+	}{
+		{
+			name:                 "file flag wins over inline flag",
+			systemPromptFileFlag: promptPath,
+			systemPromptFlag:     "Inline prompt.",
+			want:                 filePromptContents,
+			wantErr:              false,
+		},
+		{
+			name:                 "inline flag alone is used verbatim",
+			systemPromptFileFlag: "",
+			systemPromptFlag:     "Inline prompt.",
+			want:                 "Inline prompt.",
+			wantErr:              false,
+		},
+		{
+			name:                 "no flags leave the override empty",
+			systemPromptFileFlag: "",
+			systemPromptFlag:     "",
+			want:                 "",
+			wantErr:              false,
+		},
+		{
+			name:                 "nonexistent file path fails",
+			systemPromptFileFlag: filepath.Join(promptDir, "missing-prompt.md"),
+			systemPromptFlag:     "Inline prompt.",
+			want:                 "",
+			wantErr:              true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := resolveSubagentSystemPrompt(tt.systemPromptFileFlag, tt.systemPromptFlag)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("resolveSubagentSystemPrompt(%q, %q) error = %v, wantErr %v", tt.systemPromptFileFlag, tt.systemPromptFlag, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("resolveSubagentSystemPrompt(%q, %q) = %q, want %q", tt.systemPromptFileFlag, tt.systemPromptFlag, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRegisterSpawnToolPointsBashAtSpawnTool(t *testing.T) {
 	enabledTools := map[string]bool{"bash": true, "read_file": true}
 	for _, tc := range []struct {

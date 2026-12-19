@@ -429,6 +429,9 @@ For non-coding use (specifically with a custom system prompt), you may also want
 | `--gemma-thinking` | Inject thinking tokens for Gemma 4 models |
 | `--subagent-max-turns <n>` | Set max turns per subagent (default: 500) |
 | `--append-system-prompt "..."` | Append text to the system prompt (e.g. further instructions) |
+| `--system-prompt-subagent "..."` | Replace the subagents' system prompt with this text |
+| `--system-prompt-file-subagent <path>` | Replace the subagents' system prompt with a file's contents (highest priority) |
+| `--append-system-prompt-subagent "..."` | Append text to the subagents' system prompt |
 | `--enable-images` | Treat models as supporting images (for non llama.cpp servers) |
 | `--save-subagent-histories` | Persist subagent conversation histories to disk |
 | `--max-async-subagents <n>` | Max subagents running at the same time (default: 1). Env: `LATE_MAX_ASYNC_SUBAGENTS` |
